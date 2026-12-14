@@ -1,0 +1,116 @@
+<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>拮抗劑逆轉模擬 Antagonist Reversal Sim</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#101722;color:#e8eef4}
+header{padding:20px 16px 8px;max-width:1100px;margin:auto}h1{margin:0;font-size:clamp(22px,5vw,36px)}h1 span{color:#6ee7b7;font-size:.55em;display:block;letter-spacing:.08em}
+.sub{color:#a9b8c6;line-height:1.6}.warn{background:#102a22;border:1px solid #6ee7b7;border-radius:10px;padding:10px 14px;margin:12px 0;color:#b9f4dc}
+main{max-width:1100px;margin:auto;padding:12px 16px 30px;display:grid;grid-template-columns:320px 1fr;gap:16px}@media(max-width:760px){main{grid-template-columns:1fr}}
+.card{background:#182231;border:1px solid #2a3b4d;border-radius:14px;padding:16px}label{display:block;margin:13px 0 4px;color:#c6d4e2;font-size:14px}
+input[type=range]{width:100%}button{background:#6ee7b7;border:0;padding:11px 16px;border-radius:9px;font-weight:700;cursor:pointer;width:100%;margin-top:14px}
+button.alt{background:#243447;color:#cfe3f5;border:1px solid #3a4f66}
+canvas{width:100%;height:auto;background:#0b121a;border-radius:10px}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-top:12px}
+.stat{background:#0f1b27;border-radius:10px;padding:10px}.stat b{display:block;font-size:19px;color:#6ee7b7}.stat span{font-size:12px;color:#9fb2c4}
+footer{max-width:1100px;margin:auto;padding:18px 16px 34px;color:#8fa3b6;font-size:13px;line-height:1.7}.note{font-size:13px;color:#a9b8c6;line-height:1.65}
+.legend{font-size:13px;color:#c6d4e2}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 4px 0 10px}
+</style></head><body>
+<header><h1>拮抗劑逆轉模擬<span>ANTAGONIST REVERSAL SIM · 示意藥物 · 教學模型</span></h1>
+<p class="sub">示意致效劑與競爭性拮抗劑在同一受體上競爭：拮抗劑半衰期較短時，逆轉成功後可能出現「再中毒／再麻醉反彈」。探索給藥時機與劑量的時間窗最佳化。</p>
+<div class="warn">⚠️ 非醫療建議：本頁僅使用完全虛構的「示意致效劑／示意拮抗劑」與任意單位作教學示範，不含任何真實藥物名稱、劑量或臨床指引，不可用於醫療決策。</div></header>
+<main>
+<section class="card"><h2>參數（任意單位）</h2>
+<label>致效劑初始濃度 A₀：<b id="a0v"></b></label><input type="range" id="a0" min="2" max="40" step="1" value="16">
+<label>致效劑半衰期（小時）：<b id="thAv"></b></label><input type="range" id="thA" min="1" max="12" step="0.5" value="6">
+<label>拮抗劑劑量 B（濃度單位）：<b id="bv"></b></label><input type="range" id="bdose" min="0" max="60" step="2" value="24">
+<label>拮抗劑半衰期（小時）：<b id="thBv"></b></label><input type="range" id="thB" min="0.25" max="8" step="0.25" value="1">
+<label>拮抗劑給藥時間（小時）：<b id="trevv"></b></label><input type="range" id="trev" min="0" max="8" step="0.25" value="1">
+<label>危險效應閾值（% Emax）：<b id="thrv"></b></label><input type="range" id="thr" min="10" max="80" step="5" value="40">
+<button id="opt">搜尋最佳給藥時間（網格最佳化）</button>
+<button id="apply" class="alt">套用最佳時間</button>
+<p class="note">模型：一室藥動學指數衰減 + 競爭性結合。效應 E = A / (A + K<sub>A</sub>(1+B/K<sub>B</sub>))，K<sub>A</sub>=K<sub>B</sub>=1（任意單位）。拮抗劑不改變致效劑濃度，只提高其表觀 EC<sub>50</sub>——這正是反彈的來源：B 先消失、A 仍在，效應回升。</p>
+</section>
+<section class="card"><canvas id="cv" width="720" height="440"></canvas>
+<p class="legend"><span class="dot" style="background:#ff7a7a"></span>效應 E（% Emax）<span class="dot" style="background:#ffd166"></span>致效劑濃度 A<span class="dot" style="background:#6ee7b7"></span>拮抗劑濃度 B<span class="dot" style="background:#7fd4ff"></span>危險閾值</p>
+<div class="stats">
+<div class="stat"><span>初始效應</span><b id="sInit">–</b></div>
+<div class="stat"><span>逆轉後最低效應</span><b id="sNadir">–</b></div>
+<div class="stat"><span>反彈峰值（逆轉後）</span><b id="sRebound">–</b></div>
+<div class="stat"><span>反彈峰值時間</span><b id="sRebT">–</b></div>
+<div class="stat"><span>高於閾值總時長</span><b id="sAbove">–</b></div>
+<div class="stat"><span>最佳給藥時間</span><b id="sOpt">–</b></div>
+</div><p class="note" id="interp"></p></section>
+</main>
+<footer>免責聲明：本網站為非營利教育用途之示意／教學模型，藥物與參數全為虛構，非醫療建議。真實藥物涉及分布、代謝、活性代謝物與個體差異，遠比一室競爭模型複雜。</footer>
+<script>
+"use strict";
+var KA=1,KB=1,TMAX=24,DT=0.02;
+function concA(p,t){return p.a0*Math.pow(0.5,t/p.thA)}
+function concB(p,t){return t<p.trev?0:p.bdose*Math.pow(0.5,(t-p.trev)/p.thB)}
+function effectAt(p,t){var A=concA(p,t),B=concB(p,t);return A/(A+KA*(1+B/KB))}
+function simulate(p){
+ var rows=[];for(var t=0;t<=TMAX+1e-9;t+=DT){rows.push({t:t,A:concA(p,t),B:concB(p,t),E:effectAt(p,t)})}
+ return rows;
+}
+function metrics(p){
+ var rows=simulate(p),thr=p.thr,above=0,aucAbove=0,nadir=1,nadirT=0;
+ rows.forEach(function(r){if(r.E>thr){above+=DT;aucAbove+=(r.E-thr)*DT}
+  if(r.t>=p.trev&&r.E<nadir){nadir=r.E;nadirT=r.t}});
+ // rebound: max E after nadir
+ var rebound=0,reboundT=nadirT;
+ rows.forEach(function(r){if(r.t>nadirT&&r.E>rebound){rebound=r.E;reboundT=r.t}});
+ return{initial:rows[0].E,nadir:nadir,nadirT:nadirT,rebound:rebound,reboundT:reboundT,
+  aboveHours:above,aucAbove:aucAbove,rows:rows,
+  hasRebound:rebound>thr&&nadir<thr};
+}
+// objective: minimise time above threshold, tie-break AUC above; grid over trev
+function findOptimal(p){
+ var best=null;
+ for(var tr=0;tr<=12.0001;tr+=0.25){
+  var q=Object.assign({},p,{trev:Math.round(tr*100)/100}),m=metrics(q);
+  var score=m.aboveHours+2*m.aucAbove;
+  if(!best||score<best.score-1e-9)best={trev:q.trev,score:score,aboveHours:m.aboveHours,aucAbove:m.aucAbove,rebound:m.rebound};
+ }
+ return best;
+}
+var state={params:null,metrics:null,optimal:null};
+function $(id){return document.getElementById(id)}
+function readParams(){return{a0:+$("a0").value,thA:+$("thA").value,bdose:+$("bdose").value,thB:+$("thB").value,trev:+$("trev").value,thr:+$("thr").value/100}}
+function pct(x){return Math.round(x*100)+"%"}
+function run(){
+ var p=readParams();state.params=p;
+ $("a0v").textContent=p.a0;$("thAv").textContent=p.thA;$("bv").textContent=p.bdose;$("thBv").textContent=p.thB;$("trevv").textContent=p.trev;$("thrv").textContent=Math.round(p.thr*100);
+ var m=metrics(p);state.metrics=m;
+ $("sInit").textContent=pct(m.initial);$("sNadir").textContent=pct(m.nadir)+" @"+m.nadirT.toFixed(2)+"h";
+ $("sRebound").textContent=pct(m.rebound);$("sRebT").textContent=m.reboundT.toFixed(2)+" h";
+ $("sAbove").textContent=m.aboveHours.toFixed(2)+" h";
+ $("interp").textContent=m.hasRebound?
+  "⚠️ 出現反彈：效應先降至 "+pct(m.nadir)+"，但拮抗劑（半衰期 "+p.thB+"h）比致效劑（"+p.thA+"h）消失得快，效應於 "+m.reboundT.toFixed(1)+"h 回升至 "+pct(m.rebound)+"，再次高於閾值。教學重點：逆轉成功 ≠ 危險結束，觀察期應由較長半衰期的一方決定；延後給藥、加大劑量或（概念上）持續給藥可縮短高於閾值的總時長。":
+  (p.bdose===0?"未給拮抗劑：效應僅隨致效劑衰減緩慢下降，高於閾值共 "+m.aboveHours.toFixed(1)+" 小時。":
+   "此參數下未出現高於閾值的反彈（反彈峰值 "+pct(m.rebound)+"）。試著縮短拮抗劑半衰期或提早給藥，即可重現反彈現象。");
+ draw(p,m);
+}
+function draw(p,m){
+ var cv=$("cv");if(!cv||!cv.getContext)return;var ctx;try{ctx=cv.getContext("2d")}catch(e){return}if(!ctx)return;
+ var W=cv.width,H=cv.height,L=50,R=16,T=18,B=44;ctx.clearRect(0,0,W,H);
+ var cmax=Math.max(p.a0,p.bdose,4)*1.1;
+ function X(t){return L+t/TMAX*(W-L-R)}function YE(e){return T+(1-e)*(H-T-B)}function YC(c){return T+(1-c/cmax)*(H-T-B)}
+ ctx.strokeStyle="#33475e";ctx.fillStyle="#9fb2c4";ctx.font="12px sans-serif";
+ for(var e=0;e<=1.001;e+=0.25){ctx.beginPath();ctx.moveTo(L,YE(e));ctx.lineTo(W-R,YE(e));ctx.stroke();ctx.fillText(Math.round(e*100)+"%",10,YE(e)+4)}
+ for(var t=0;t<=24;t+=4)ctx.fillText(t+"h",X(t)-8,H-22);
+ ctx.fillText("時間",W/2,H-6);
+ ctx.strokeStyle="#7fd4ff";ctx.setLineDash([6,4]);ctx.beginPath();ctx.moveTo(L,YE(p.thr));ctx.lineTo(W-R,YE(p.thr));ctx.stroke();ctx.setLineDash([]);
+ function line(get,y,color,width){ctx.beginPath();m.rows.forEach(function(r,i){var x=X(r.t),y2=y(get(r));i?ctx.lineTo(x,y2):ctx.moveTo(x,y2)});ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke()}
+ line(function(r){return r.A},YC,"rgba(255,209,102,.75)",1.6);
+ line(function(r){return r.B},YC,"rgba(110,231,183,.85)",1.6);
+ line(function(r){return r.E},YE,"#ff7a7a",2.8);
+ ctx.strokeStyle="#e8eef4";ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(X(p.trev),T);ctx.lineTo(X(p.trev),H-B);ctx.stroke();ctx.setLineDash([]);
+ ctx.fillStyle="#e8eef4";ctx.fillText("給藥 "+p.trev+"h",X(p.trev)+5,T+14);
+ if(m.hasRebound){ctx.fillStyle="#ff7a7a";ctx.beginPath();ctx.arc(X(m.reboundT),YE(m.rebound),5,0,7);ctx.fill();ctx.fillText("反彈 "+pct(m.rebound),X(m.reboundT)-16,YE(m.rebound)-12)}
+}
+["a0","thA","bdose","thB","trev","thr"].forEach(function(id){$(id).addEventListener("input",run)});
+$("opt").addEventListener("click",function(){var o=findOptimal(readParams());state.optimal=o;
+ $("sOpt").textContent=o.trev.toFixed(2)+" h";
+ $("interp").textContent="網格最佳化（0–12h，每 0.25h）：最佳給藥時間 "+o.trev.toFixed(2)+"h，高於閾值 "+o.aboveHours.toFixed(2)+"h（目標函數 = 高於閾值時長 + 2×超閾 AUC）。注意最佳化只看總暴露，不保證任一時刻都低於閾值——太早給藥浪費在致效劑濃度最高期且反彈更早，太晚則前期暴露過久。按「套用最佳時間」查看曲線。";});
+$("apply").addEventListener("click",function(){if(state.optimal){$("trev").value=state.optimal.trev;run()}});
+run();
+window.__app={concA:concA,concB:concB,effectAt:effectAt,simulate:simulate,metrics:metrics,findOptimal:findOptimal,state:state,KA:KA,KB:KB};
+</script></body></html>
